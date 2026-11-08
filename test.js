@@ -1,5 +1,5 @@
 // test.js - controlli sul motore soldi: node test.js
-import { computeShares, computeBalances, settlePlan, dueRecurring, parseAmount, budgetAt, setBudgetFrom, interpretaSpesa, cadenzaAppresa, settimaneDi, tornaInLista, rimanda, DEFAULT_CATS } from './logic.js';
+import { computeShares, computeBalances, pagatoDa, settlePlan, dueRecurring, parseAmount, budgetAt, setBudgetFrom, interpretaSpesa, cadenzaAppresa, settimaneDi, tornaInLista, rimanda, DEFAULT_CATS } from './logic.js';
 import assert from 'node:assert';
 
 const ids = ['a', 'b', 'c'];
@@ -66,6 +66,17 @@ due = dueRecurring({ ...rec, dayOfMonth: 15, everyMonths: 12 }, '2027-03-01');
 assert.deepEqual(due.map(d => d.date), ['2026-01-15', '2027-01-15']);
 // partenza nel futuro: ancora niente
 assert.equal(dueRecurring({ ...rec, everyMonths: 2, startMonth: '2026-09' }, '2026-08-09').length, 0);
+
+// pagato in due: la cena "Truth" del 7/11. 54,50 divisa a meta', Gio paga
+// 34,50 ed Ele 20 in contanti: Ele deve solo 7,25, non 20
+const truth = { amount: 5450, paidBy: 'g', paid: { g: 3450, e: 2000 }, shares: computeShares(5450, ['g', 'e']) };
+assert.deepEqual(computeBalances([truth], ['g', 'e']), { g: 725, e: -725 });
+assert.deepEqual(settlePlan(computeBalances([truth], ['g', 'e'])), [{ from: 'e', to: 'g', amount: 725 }]);
+// se ognuno paga esattamente la sua parte, nessuno deve niente
+assert.deepEqual(computeBalances([{ ...truth, shares: { g: 3450, e: 2000 } }], ['g', 'e']), { g: 0, e: 0 });
+// le spese di prima, senza `paid`, si contano come sempre
+assert.deepEqual(pagatoDa({ amount: 1000, paidBy: 'g' }), { g: 1000 });
+assert.deepEqual(computeBalances([{ amount: 5450, paidBy: 'g', shares: { e: 2000, g: 3450 } }], ['g', 'e']), { g: 2000, e: -2000 });
 
 // parsing importi
 assert.equal(parseAmount('12,50'), 1250);

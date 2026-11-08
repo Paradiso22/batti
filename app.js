@@ -1,5 +1,5 @@
 // app.js - interfaccia. Stato in S, render a stringhe, eventi delegati con data-act.
-import { computeShares, computeBalances, settlePlan, dueRecurring, monthKey, fmtCents, parseAmount, budgetAt, setBudgetFrom, interpretaSpesa, settimaneDi, cadenzaAppresa, tornaInLista, rimanda, giorniTra, DEFAULT_CATS, PAGAMENTI, nomePagamento } from './logic.js';
+import { computeShares, computeBalances, settlePlan, dueRecurring, monthKey, fmtCents, parseAmount, budgetAt, setBudgetFrom, interpretaSpesa, settimaneDi, cadenzaAppresa, tornaInLista, rimanda, giorniTra, DEFAULT_CATS, PAGAMENTI, nomePagamento, pagatoDa } from './logic.js';
 import * as db from './db.js';
 
 /* ---------- icone: unico set, tratto 1.75 ---------- */
@@ -44,7 +44,7 @@ const PATHS = {
 const icon = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[n]}"/></svg>`;
 
 const CAT_SPARITA = 'svago'; // in Gestione Soldi non c'e': le sue voci passano a Extra
-const VERSIONE = 'v14'; // si legge in Altro: serve a capire se un telefono e' aggiornato
+const VERSIONE = 'v15'; // si legge in Altro: serve a capire se un telefono e' aggiornato
 const MCOLORS = ['#2f6bd8', '#c76a10', '#0e9488', '#8a4fc9', '#8a7a1f', '#c94f7c'];
 // Promemoria: si alternano, così non diventano subito rumore di fondo.
 // Li legge anche il service worker (glieli passo nella cache di stato).
@@ -931,7 +931,7 @@ function myBalanceLcd(tab) {
 // "sushi 62", "ele carta" e "ottobre" funzionano senza filtri separati.
 const senzaSegni = s => String(s || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 const testoSpesa = e => senzaSegni([
-  e.desc, cat(e.catId).name, mname(e.paidBy),
+  e.desc, cat(e.catId).name, ...Object.keys(pagatoDa(e)).map(mname),
   ...Object.keys(e.shares || {}).map(mname),
   nomePagamento(e.pay),
   fmtCents(e.amount), String(Math.round(e.amount / 100)),
@@ -946,11 +946,12 @@ function righeScontrino(lista) {
     const who = e.isTransfer
       ? `${esc(mname(e.paidBy))} → ${esc(Object.keys(e.shares).map(mname).join(', '))}`
       : (() => {
+        const chi = esc(Object.keys(pagatoDa(e)).map(mname).join(' + '));
         const ids = Object.keys(e.shares);
-        if (ids.length > 1) return `${esc(mname(e.paidBy))} · diviso ×${ids.length}`;
-        return ids[0] === e.paidBy
-          ? `${esc(mname(e.paidBy))} · spesa personale`
-          : `${esc(mname(e.paidBy))} · tutta a ${esc(mname(ids[0]))}`;
+        if (ids.length > 1) return `${chi} · diviso ×${ids.length}`;
+        return ids[0] === e.paidBy && !e.paid
+          ? `${chi} · spesa personale`
+          : `${chi} · tutta a ${esc(mname(ids[0]))}`;
       })();
     const come = nomePagamento(e.pay);
     rows += `<button class="rrow ${e.isTransfer ? 'is-transfer' : ''} ${isNew ? 'rrow--new' : ''}" data-act="edit-exp" data-id="${esc(e.id)}">
@@ -1320,8 +1321,10 @@ function statsView() {
   const byCatPayer = {};
   const payerTot = {};
   for (const e of inMonth) {
-    (byCatPayer[e.catId] ??= {})[e.paidBy] = (byCatPayer[e.catId]?.[e.paidBy] || 0) + e.amount;
-    payerTot[e.paidBy] = (payerTot[e.paidBy] || 0) + e.amount;
+    for (const [chi, v] of Object.entries(pagatoDa(e))) {
+      (byCatPayer[e.catId] ??= {})[chi] = (byCatPayer[e.catId]?.[chi] || 0) + v;
+      payerTot[chi] = (payerTot[chi] || 0) + v;
+    }
   }
 
   // andamento 12 mesi
@@ -1390,7 +1393,7 @@ function altroView() {
   const me = member(myId());
   const usedCat = new Set(expenses().map(e => e.catId));
   const usedMember = new Set();
-  for (const e of expenses()) { usedMember.add(e.paidBy); Object.keys(e.shares).forEach(id => usedMember.add(id)); }
+  for (const e of expenses()) { Object.keys(pagatoDa(e)).forEach(id => usedMember.add(id)); Object.keys(e.shares).forEach(id => usedMember.add(id)); }
   const content = `
   <div class="perf-wrap"><div class="perf top"></div><div class="paper">
     <div class="r-head"><div class="r-title">${esc(m.name)}</div><div class="r-meta">${local ? 'gruppo locale' : 'gruppo cloud'} · sei ${esc(me?.name || '?')}</div></div>
@@ -1508,7 +1511,7 @@ function freshDraft() {
   const ms = members();
   return {
     amount: 0, desc: '', catId: cats()[0]?.id || 'altro',
-    paidBy: myId() || ms[0]?.id, splitMode: 'equal', pay: pagDefault(),
+    paidBy: myId() || ms[0]?.id, splitMode: 'equal', pay: pagDefault(), multiPay: false, paidVals: {},
     selected: ms.map(m => m.id), values: {}, date: todayISO(), editId: null,
   };
 }
@@ -1556,7 +1559,7 @@ function sheetHtml() {
           <span style="font-size:13px">${esc(m.name)}</span>
           <input class="f-input" data-split-input="${esc(m.id)}" inputmode="decimal" placeholder="0${d.splitMode === 'percent' ? ' %' : ',00'}" value="${d.values[m.id] ?? ''}">
         </div>`).join('')}</div>
-        <div class="split-check">${splitCheckHtml(d)}</div>`;
+        <div class="split-check" id="split-check">${splitCheckHtml(d)}</div>`;
     return wrap(`
       <div class="sheet-title">${d.editId ? 'Correggi spesa' : 'Dettagli spesa'} · ${fmt(d.amount)} €</div>
       <div class="perf-wrap"><div class="perf top"></div><div class="paper">
@@ -1565,7 +1568,13 @@ function sheetHtml() {
         <span class="f-label">Categoria</span>
         <div class="catgrid">${cats().map(c => `<button class="catbtn" data-act="pick-cat" data-id="${esc(c.id)}" aria-pressed="${c.id === d.catId}">${icon(c.icon, 20)}<span>${esc(c.name)}</span></button>`).join('')}</div>
         <span class="f-label">Ha anticipato i soldi</span>
-        <div class="chips">${ms.map(m => `<button class="chip" style="--mcol:${mcolorOf(m)}" data-act="pick-payer" data-id="${esc(m.id)}" aria-pressed="${d.paidBy === m.id}"><span class="cdot"></span>${esc(m.name)}</button>`).join('')}</div>
+        <div class="chips">${ms.map(m => `<button class="chip" style="--mcol:${mcolorOf(m)}" data-act="pick-payer" data-id="${esc(m.id)}" aria-pressed="${!d.multiPay && d.paidBy === m.id}"><span class="cdot"></span>${esc(m.name)}</button>`).join('')}
+          ${ms.length > 1 ? `<button class="chip" data-act="pick-entrambi" aria-pressed="${!!d.multiPay}">${ms.length === 2 ? 'Entrambi' : 'Più persone'}</button>` : ''}</div>
+        ${d.multiPay ? `<div class="splitlist" style="margin-top:10px">${ms.map(m => `<div class="srow">
+            <span style="font-size:13px">${esc(m.name)}</span>
+            <input class="f-input" data-paid-input="${esc(m.id)}" inputmode="decimal" placeholder="0,00" aria-label="Quanto ha pagato ${esc(m.name)}" value="${esc(d.paidVals[m.id] ?? '')}">
+          </div>`).join('')}</div>
+          <div class="split-check" id="paid-check">${paidCheckHtml(d)}</div>` : ''}
         <span class="f-label">Come</span>
         <div class="seg">${PAGAMENTI.map(p => `<button data-act="pick-pay" data-m="${esc(p.id)}" aria-pressed="${d.pay === p.id}">${esc(p.name)}</button>`).join('')}</div>
         <span class="f-label">A carico di - chi deve sostenere la spesa</span>
@@ -1683,13 +1692,41 @@ function anteprimaShares(d) {
   } catch { return null; }
 }
 
+const centStr = v => (v / 100).toFixed(2).replace('.', ',');
+
+// Chi ha pagato, dalla bozza: { paidBy, paid }. `paid` c'e' solo se hanno
+// messo soldi almeno in due; paidBy e' chi ha pagato di piu' (lo scontrino e
+// l'import di Gestione Soldi guardano lui). Lancia se le parti non fanno il totale.
+function chiHaPagato(d) {
+  if (!d.multiPay) return { paidBy: d.paidBy, paid: null };
+  const paid = {};
+  for (const m of members()) { const v = parseAmount(d.paidVals[m.id] || ''); if (v > 0) paid[m.id] = v; }
+  const ids = Object.keys(paid);
+  if (!ids.length) throw new Error('Scrivi quanto ha pagato ciascuno');
+  const somma = ids.reduce((t, id) => t + paid[id], 0);
+  if (somma !== d.amount) throw new Error(`I pagamenti sommano ${fmtCents(somma)} €, non ${fmtCents(d.amount)} €`);
+  const paidBy = ids.reduce((a, b) => (paid[b] > paid[a] ? b : a));
+  return { paidBy, paid: ids.length > 1 ? paid : null };
+}
+
+function paidCheckHtml(d) {
+  const somma = members().reduce((t, m) => t + (parseAmount(d.paidVals[m.id] || '') || 0), 0);
+  const diff = d.amount - somma;
+  return diff === 0
+    ? `<span class="ok">✓ Pagamenti completi</span><span>${fmt(somma)} €</span>`
+    : `<span class="ko">${diff > 0 ? 'Mancano' : 'In eccesso'} ${fmt(Math.abs(diff))} €</span><span>${fmt(somma)} / ${fmt(d.amount)}</span>`;
+}
+
 // Dice in chiaro chi resta in debito con chi: cosi' l'errore si vede prima di salvare.
+// Passa dallo stesso calcolo dei saldi, quindi vale anche quando avete pagato in due.
 function esitoHtml(d) {
   const sh = anteprimaShares(d);
   if (!sh) return '';
-  const debiti = Object.entries(sh).filter(([id, v]) => id !== d.paidBy && v > 0);
-  if (!debiti.length) return `<b>Nessun debito:</b> la spesa resta tutta a ${esc(mname(d.paidBy))}.`;
-  return debiti.map(([id, v]) => `<b>${esc(mname(id))}</b> deve <b>${fmt(v)} €</b> a ${esc(mname(d.paidBy))}`).join('<br>');
+  let p;
+  try { p = chiHaPagato(d); } catch (err) { return `<b>Chi ha pagato:</b> ${esc(err.message)}.`; }
+  const piano = settlePlan(computeBalances([{ amount: d.amount, ...p, shares: sh }], members().map(m => m.id)));
+  if (!piano.length) return p.paid ? '<b>Nessun debito:</b> ognuno ha pagato la sua parte.' : `<b>Nessun debito:</b> la spesa resta tutta a ${esc(mname(p.paidBy))}.`;
+  return piano.map(x => `<b>${esc(mname(x.from))}</b> deve <b>${fmt(x.amount)} €</b> a ${esc(mname(x.to))}`).join('<br>');
 }
 
 function splitCheckHtml(d) {
@@ -1798,8 +1835,9 @@ async function saveExpenseFromDraft() {
   if (d.splitMode === 'percent') for (const id of selected) values[id] = parseFloat(String(d.values[id]).replace(',', '.')) || 0;
   const shares = computeShares(d.amount, selected, d.splitMode === 'equal' ? 'equal' : d.splitMode, values);
   const id = d.editId || db.uid();
+  const { paidBy, paid } = chiHaPagato(d);
   const spesa = {
-    id, desc: d.desc.trim(), amount: d.amount, paidBy: d.paidBy, shares,
+    id, desc: d.desc.trim(), amount: d.amount, paidBy, ...(paid ? { paid } : {}), shares,
     catId: d.catId, date: d.date, isTransfer: false, pay: d.pay || pagDefault(),
     createdAt: d.createdAt || Date.now(),
   };
@@ -1980,7 +2018,14 @@ const ACTS = {
   'back-to-pad': () => { S.sheet = { type: 'pad', draft: S.sheet.draft }; render(); },
 
   'pick-cat': el => { S.sheet.draft.catId = el.dataset.id; render(); },
-  'pick-payer': el => { S.sheet.draft.paidBy = el.dataset.id; render(); },
+  'pick-payer': el => { const d = S.sheet.draft; d.paidBy = el.dataset.id; d.multiPay = false; render(); },
+  'pick-entrambi': () => {
+    const d = S.sheet.draft;
+    d.multiPay = true;
+    // si parte da com'era: tutto a chi aveva anticipato, poi si scrive la parte dell'altro
+    if (!Object.keys(d.paidVals).length) d.paidVals = { [d.paidBy]: centStr(d.amount) };
+    render();
+  },
   'split-mode': el => { S.sheet.draft.splitMode = el.dataset.m; render(); },
   'tgl-sel': el => {
     const d = S.sheet.draft, id = el.dataset.id;
@@ -2006,6 +2051,7 @@ const ACTS = {
       type: 'detail', draft: {
         amount: e.amount, desc: e.desc || '', catId: e.catId, paidBy: e.paidBy,
         splitMode: 'exact', selected: Object.keys(e.shares), pay: e.pay || pagDefault(),
+        multiPay: !!e.paid, paidVals: e.paid ? Object.fromEntries(Object.entries(e.paid).map(([id, v]) => [id, centStr(v)])) : {},
         values: Object.fromEntries(Object.entries(e.shares).map(([id, v]) => [id, (v / 100).toFixed(2).replace('.', ',')])),
         date: e.date, editId: e.id, createdAt: e.createdAt,
       },
@@ -2318,8 +2364,24 @@ document.addEventListener('input', e => {
   const sid = e.target.dataset.splitInput;
   if (sid !== undefined) {
     d.values[sid] = e.target.value;
-    const check = document.querySelector('.split-check');
+    const check = document.getElementById('split-check');
     if (check) check.innerHTML = splitCheckHtml(d);
+    const esito = document.getElementById('esito');
+    if (esito) esito.innerHTML = esitoHtml(d);
+  }
+  const pid = e.target.dataset.paidInput;
+  if (pid !== undefined) {
+    d.paidVals[pid] = e.target.value;
+    // in due l'altra parte si scrive da sola: le due cifre fanno sempre il totale
+    const altri = members().filter(m => m.id !== pid);
+    const v = parseAmount(e.target.value);
+    if (altri.length === 1 && v !== null && v <= d.amount) {
+      d.paidVals[altri[0].id] = centStr(d.amount - v);
+      const campo = document.querySelector(`[data-paid-input="${altri[0].id}"]`);
+      if (campo) campo.value = d.paidVals[altri[0].id];
+    }
+    const check = document.getElementById('paid-check');
+    if (check) check.innerHTML = paidCheckHtml(d);
     const esito = document.getElementById('esito');
     if (esito) esito.innerHTML = esitoHtml(d);
   }

@@ -40,14 +40,19 @@ export function computeShares(amount, memberIds, mode = 'equal', values = {}) {
   return shares;
 }
 
+// Chi ha pagato e quanto. Di solito una persona sola, che anticipa tutto
+// (paidBy). Se avete pagato in piu' persone c'e' anche `paid` {id: cent}, la
+// cui somma e' l'importo: es. cena da 54,50 divisa a meta', 34,50 li paga Gio
+// e 20 Ele in contanti.
+export const pagatoDa = e => e.paid || { [e.paidBy]: e.amount };
+
 // Saldi netti: positivo = deve ricevere, negativo = deve dare.
 // Un trasferimento (rimborso) è una spesa con paidBy=chi paga e shares={destinatario: importo}.
 export function computeBalances(expenses, memberIds) {
   const bal = {};
   for (const id of memberIds) bal[id] = 0;
   for (const e of expenses) {
-    if (bal[e.paidBy] === undefined) bal[e.paidBy] = 0;
-    bal[e.paidBy] += e.amount;
+    for (const [id, v] of Object.entries(pagatoDa(e))) bal[id] = (bal[id] || 0) + v;
     for (const [id, share] of Object.entries(e.shares)) {
       if (bal[id] === undefined) bal[id] = 0;
       bal[id] -= share;

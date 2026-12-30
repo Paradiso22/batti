@@ -39,12 +39,13 @@ const PATHS = {
   calendar: 'M4 7.5A1.5 1.5 0 0 1 5.5 6h13A1.5 1.5 0 0 1 20 7.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-11ZM4 10.5h16M8.5 3.5v4M15.5 3.5v4',
   fuel: 'M5.5 20.5V6A1.5 1.5 0 0 1 7 4.5h5A1.5 1.5 0 0 1 13.5 6v14.5M3.5 20.5h12M8 8h4v3.5H8zM13.5 10h3a1 1 0 0 1 1 1v4.2a1.6 1.6 0 0 0 3.2 0V9.5l-2.2-2.2',
   gift: 'M4.5 11.5h15v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-8ZM3.5 8.5h17v3h-17v-3ZM12 8.5v12M12 8.5S10.8 4 8.7 4a2.2 2.2 0 0 0 0 4.5H12Zm0 0s1.2-4.5 3.3-4.5a2.2 2.2 0 0 1 0 4.5H12Z',
+  copy: 'M9 8.5h9.5A1.5 1.5 0 0 1 20 10v9.5a1.5 1.5 0 0 1-1.5 1.5H9a1.5 1.5 0 0 1-1.5-1.5V10A1.5 1.5 0 0 1 9 8.5ZM16.5 8.5v-4A1.5 1.5 0 0 0 15 3H5.5A1.5 1.5 0 0 0 4 4.5V14a1.5 1.5 0 0 0 1.5 1.5h2',
   search: 'M10.8 4a6.8 6.8 0 1 0 0 13.6 6.8 6.8 0 0 0 0-13.6ZM15.8 15.8 20.5 20.5',
 };
 const icon = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[n]}"/></svg>`;
 
 const CAT_SPARITA = 'svago'; // in Gestione Soldi non c'e': le sue voci passano a Extra
-const VERSIONE = 'v15'; // si legge in Altro: serve a capire se un telefono e' aggiornato
+const VERSIONE = 'v16'; // si legge in Altro: serve a capire se un telefono e' aggiornato
 const MCOLORS = ['#2f6bd8', '#c76a10', '#0e9488', '#8a4fc9', '#8a7a1f', '#c94f7c'];
 // Promemoria: si alternano, così non diventano subito rumore di fondo.
 // Li legge anche il service worker (glieli passo nella cache di stato).
@@ -1590,6 +1591,7 @@ function sheetHtml() {
       </div><div class="perf"></div></div>
       <div class="key-row">
         <button class="key key--red" data-act="${d.editId ? 'del-exp' : 'close-sheet'}">${d.editId ? icon('trash', 16) + ' Elimina' : 'Annulla'}</button>
+        ${d.editId ? `<button class="key key--mini" data-act="duplica-exp">${icon('copy', 16)}<span>Duplica</span></button>` : ''}
         <button class="key key--yellow" data-act="back-to-pad">${icon('bksp', 16)} Importo</button>
         <button class="key key--green" data-act="save-exp">${icon('check', 16)} ${d.editId ? 'Salva' : 'Esegui'}</button>
       </div>`);
@@ -2063,6 +2065,14 @@ const ACTS = {
       S.sheet.draft.values = {};
     }
     render();
+  },
+  // La copia e' una bozza nuova: finche' non premi Esegui non si salva niente, e
+  // l'originale resta com'e'. Parte da oggi, il resto e' identico.
+  'duplica-exp': () => {
+    S.sheet = { type: 'detail', draft: { ...S.sheet.draft, editId: null, createdAt: null, date: todayISO() } };
+    render();
+    document.querySelector('.sheet-panel')?.scrollTo(0, 0);
+    toast('Copia pronta: modificala e premi Esegui');
   },
   'del-exp': () => {
     const id = S.sheet.draft.editId;

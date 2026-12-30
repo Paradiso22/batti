@@ -260,6 +260,13 @@ a { color: inherit; }
 .key--sm.key--yellow { box-shadow: 0 3px 0 var(--yellow-lo), 0 4px 8px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.45); }
 .key-row { display: flex; gap: 10px; margin-top: 12px; }
 .key-row .key { flex: 1; padding-inline: 10px; font-size: 13px; }
+/* tasto secondario: stretto, icona sopra e scritta piccola sotto */
+.key-row .key--mini { flex: 0 0 auto; flex-direction: column; gap: 3px; padding: 7px 8px; font-size: 9.5px; letter-spacing: .04em; }
+@media (max-width: 480px) { /* in quattro sul telefono: meno aria, o le icone si schiacciano */
+  .key-row:has(.key--mini) { gap: 7px; }
+  .key-row:has(.key--mini) .key:not(.key--mini) { padding-inline: 4px; gap: 4px; font-size: 12px; letter-spacing: .03em; }
+  .key-row:has(.key--mini) svg { flex-shrink: 0; }
+}
 
 /* ---------- Dock: azione + navigazione ---------- */
 
